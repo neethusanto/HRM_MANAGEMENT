@@ -10,7 +10,6 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
-from urllib.parse import parse_qsl, unquote, urlparse
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -23,34 +22,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # Supply a unique DJANGO_SECRET_KEY through the deployment environment.
-IS_VERCEL = bool(os.environ.get('VERCEL') or os.environ.get('VERCEL_ENV'))
-DEBUG = os.environ.get(
-    'DJANGO_DEBUG', 'False' if IS_VERCEL else 'True'
-).strip().lower() in ('1', 'true', 'yes')
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').strip().lower() in ('1', 'true', 'yes')
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
 if not SECRET_KEY:
     if not DEBUG:
         raise ImproperlyConfigured('Set DJANGO_SECRET_KEY in the deployment environment.')
     SECRET_KEY = 'django-insecure-local-development-key-not-for-production'
 
-def _host_list(*values):
-    hosts = []
-    for value in values:
-        for item in (value or '').split(','):
-            host = item.strip().lower().removeprefix('https://').removeprefix('http://').strip('/')
-            if host and host not in hosts:
-                hosts.append(host)
-    return hosts
+ALLOWED_HOSTS = ['*']
 
-
-ALLOWED_HOSTS = _host_list(
-    os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1'),
-    # Vercel creates a distinct hostname for each deployment and preview.
-    # Covers generated preview URLs even when the runtime omits VERCEL_URL.
-    '.vercel.app',
-    # Include the active deployment hostname when the platform provides it.
-    os.environ.get('VERCEL_URL', ''),
-)
 
 def _origin_list(*values):
     origins = []
@@ -66,7 +46,6 @@ def _origin_list(*values):
 
 CSRF_TRUSTED_ORIGINS = _origin_list(
     os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', ''),
-    os.environ.get('VERCEL_URL', ''),
 )
 
 # Use a dedicated device token where configured. The Django secret is a secure
