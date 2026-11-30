@@ -65,8 +65,19 @@ def seed_team_roster(apps, schema_editor):
             email = f'{base_email}{suffix}@knovistatechnologies.com'
             suffix += 1
 
+        # Django's default auth.User username column is limited to 30 chars,
+        # while the organization's email addresses are longer. Keep login
+        # usernames separate from email and make them unique within that limit.
+        username_base = _email_part(full_name)[:30] or 'employee'
+        username = username_base
+        username_suffix = 2
+        while User.objects.using(database).filter(username__iexact=username).exists():
+            suffix_text = str(username_suffix)
+            username = f'{username_base[:30 - len(suffix_text)]}{suffix_text}'
+            username_suffix += 1
+
         user = User.objects.using(database).create(
-            username=email,
+            username=username,
             email=email,
             password=make_password(None),
             first_name=first_name,

@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+
+{% block title %}Upload Leave Calendar{% endblock %}
+
+{% block extra_css %}
+<style>
+  .holiday-calendar-layout { display:grid; grid-template-columns:minmax(310px,.78fr) minmax(0,1.22fr); gap:1.25rem; max-width:1500px; margin:0 auto; align-items:start; }
+  .holiday-calendar-panel { overflow:hidden; border:1px solid var(--border); border-radius:18px; background:var(--bg-surface); box-shadow:0 10px 28px rgba(31,35,70,.06); }
+  .holiday-calendar-panel-head { display:flex; align-items:center; gap:.8rem; padding:1.1rem 1.3rem; border-bottom:1px solid var(--border); }
+  .holiday-calendar-icon { display:grid; place-items:center; width:42px; height:42px; border-radius:13px; background:var(--primary-soft); color:var(--primary); font-size:1.2rem; }
+  .holiday-calendar-panel-body { padding:1.3rem; }
+  .holiday-upload-input { padding:1rem; border:1px dashed var(--primary-border); border-radius:13px; background:var(--bg-surface-alt); }
+  .holiday-upload-input .form-control { background:var(--bg-surface); }
+  .holiday-calendar-guidance { display:grid; gap:.7rem; margin:1.1rem 0 1.3rem; padding:1rem; border:1px solid var(--info-border); border-radius:13px; background:var(--info-soft); }
+  .holiday-calendar-guidance-item { display:flex; align-items:flex-start; gap:.65rem; color:var(--text); line-height:1.45; }
+  .holiday-calendar-guidance-item i { margin-top:.15rem; color:var(--info); }
+  .holiday-table-wrap { max-height:min(680px,72vh); overflow:auto; }
+  .holiday-table-wrap thead { position:sticky; top:0; z-index:1; }
+  .holiday-table-wrap th { background:var(--bg-surface-alt); color:var(--text-muted); font-size:.73rem; letter-spacing:.06em; text-transform:uppercase; }
+  .holiday-table-wrap td,.holiday-table-wrap th { padding:.85rem 1rem; white-space:nowrap; }
+  .holiday-name-cell { white-space:normal !important; min-width:180px; }
+  @media(max-width:950px) { .holiday-calendar-layout { grid-template-columns:1fr; } .holiday-table-wrap { max-height:520px; } }
+  @media(max-width:575px) { .holiday-calendar-panel-head,.holiday-calendar-panel-body { padding:1rem; } .holiday-table-wrap td,.holiday-table-wrap th { padding:.7rem; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+  <div>
+    <h2>Leave Calendar</h2>
+    <p class="text-muted mb-0">Upload and manage company holidays used by attendance.</p>
+  </div>
+  <a href="{% url 'Ems_app:admin_dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Admin Dashboard</a>
+</div>
+
+<div class="holiday-calendar-layout">
+  <section class="holiday-calendar-panel">
+    <div class="holiday-calendar-panel-head">
+      <span class="holiday-calendar-icon"><i class="bi bi-calendar2-plus"></i></span>
+      <div><h5 class="mb-1">Upload Calendar</h5><div class="small text-muted">Import an annual holiday schedule.</div></div>
+    </div>
+    <div class="holiday-calendar-panel-body">
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="holiday-upload-input mb-3">
+          <label for="calendar-file" class="form-label fw-semibold">Excel leave calendar</label>
+          <input class="form-control" id="calendar-file" name="calendar_file" type="file" accept=".xlsx" required>
+          <div class="form-text">Excel workbook (.xlsx)</div>
+        </div>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-upload me-1"></i>Upload Calendar</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="holiday-calendar-panel">
+    <div class="holiday-calendar-panel-head">
+      <span class="holiday-calendar-icon"><i class="bi bi-calendar-event"></i></span>
+      <div><h5 class="mb-1">Saved Holidays</h5><div class="small text-muted">{{ holidays|length }} calendar dates</div></div>
+    </div>
+    <div class="table-responsive holiday-table-wrap">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Date</th><th>Occasion</th><th>Year</th></tr></thead>
+        <tbody>
+          {% for holiday in holidays %}
+            <tr><td>{{ holiday.date|date:"d M Y" }}</td><td class="holiday-name-cell">{{ holiday.name }}</td><td><span class="badge rounded-pill bg-light text-dark border">{{ holiday.year }}</span></td></tr>
+          {% empty %}
+            <tr><td colspan="3" class="text-center text-muted py-5"><i class="bi bi-calendar-x fs-4 d-block mb-2"></i>No company holidays saved.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

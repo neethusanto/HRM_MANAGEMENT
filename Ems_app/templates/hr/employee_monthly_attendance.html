@@ -141,9 +141,8 @@
             <h3 class="mb-0"><i class="bi bi-clock-history"></i> {{ total_working_hours }}</h3>
         </div>
         <div>
-            <span class="text-muted small">Verified attendance pay</span>
-            <h3 class="mb-0">&#8377; {{ verified_attendance_salary|floatformat:2 }}</h3>
-            {% if pending_verification_count %}<small class="text-warning-emphasis">{{ pending_verification_count }} completed day(s) awaiting verification</small>{% endif %}
+            <span class="text-muted small">Attendance pay</span>
+            <h3 class="mb-0">&#8377; {{ attendance_salary|floatformat:2 }}</h3>
         </div>
         {% if salary %}
             <a href="{% url 'Ems_app:salary_payslip' salary.pk %}"
@@ -177,7 +176,6 @@
                         <th>Working Hours</th>
                         <th>Status</th>
                         <th>Work mode</th>
-                        <th>HR review</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -200,18 +198,10 @@
                                 </span>
                             </td>
                             <td>{{ att.get_work_mode_display }}</td>
-                            <td>
-                                {% if att.is_verified %}<span class="text-success">Verified</span>
-                                {% elif att.check_in and att.check_out %}
-                                    <form method="post" action="{% url 'Ems_app:attendance_verify' att.pk %}">
-                                        {% csrf_token %}<button type="submit" class="btn btn-sm btn-success">Verify</button>
-                                    </form>
-                                {% else %}<span class="text-muted">Pending checkout</span>{% endif %}
-                            </td>
                         </tr>
                     {% empty %}
                         <tr>
-                            <td colspan="8" class="text-center text-muted py-4">
+                            <td colspan="7" class="text-center text-muted py-4">
                                 No attendance records for {{ month_label }}.
                             </td>
                         </tr>

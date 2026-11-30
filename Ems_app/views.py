@@ -4,6 +4,7 @@ import calendar
 import hmac
 import json
 import math
+import re
 import secrets
 import string
 from datetime import datetime, date, timedelta
@@ -14,12 +15,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Sum
 from django.http import JsonResponse, HttpResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 # Excel
 from openpyxl import Workbook, load_workbook
@@ -39,8 +40,31 @@ from reportlab.platypus import (
 from Accounts.decorators import (
     admin_required, hr_required, employee_required, admin_or_hr_required
 )
-from .models import Department, Employee, Attendance, Leave, Salary, PayslipRequest
-from .forms import DepartmentForm, EmployeeForm, ManualAttendanceForm, LeaveForm, SalaryForm, HRForm
+from .models import Department, Employee, Attendance, CompanyHoliday, Leave, Salary, PayslipRequest
+from .forms import DepartmentForm, EmployeeForm, ManualAttendanceForm, LeaveForm, SalaryForm, HRForm, ProfilePictureForm
+
+
+@require_GET
+def n8n_todays_birthdays(request):
+    """Return today's active employees for the authenticated n8n workflow."""
+    expected_token = getattr(settings, 'N8N_BIRTHDAY_TOKEN', '')
+    supplied_token = request.headers.get('X-N8N-TOKEN', '')
+    if not expected_token or not hmac.compare_digest(supplied_token, expected_token):
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+
+    today = timezone.localdate()
+    employees = Employee.objects.filter(
+        status='active',
+        date_of_birth__month=today.month,
+        date_of_birth__day=today.day,
+    ).exclude(email='').order_by('emp_name')
+    return JsonResponse({
+        'date': today.isoformat(),
+        'birthdays': [
+            {'name': employee.emp_name or employee.email, 'email': employee.email}
+            for employee in employees
+        ],
+    })
 
 
 def _parse_datetime(value, base_date):
@@ -99,6 +123,9 @@ def _get_month_working_days(year, month):
 
 
 def _attendance_holiday_name(day):
+    company_holiday = CompanyHoliday.objects.filter(date=day).values_list('name', flat=True).first()
+    if company_holiday:
+        return company_holiday
     if day.month == 10 and day.day == 2:
         return 'Gandhi Jayanti'
     if day.weekday() == 6:
@@ -108,8 +135,52 @@ def _attendance_holiday_name(day):
     return ''
 
 
-def _verified_attendance_pay(salary):
-    """Return attendance-based gross pay using only complete HR-verified days."""
+def _attendance_minutes_by_day(records):
+    minutes_by_day = {}
+    for record in records:
+        if record.check_in and record.check_out:
+            seconds = max(0, (record.check_out - record.check_in).total_seconds())
+            minutes_by_day[record.date] = minutes_by_day.get(record.date, 0) + seconds / 60
+    return minutes_by_day
+
+
+def _attendance_status_summary(records):
+    """Count attendance once per day, combining multiple completed sessions."""
+    by_day = {}
+    for record in records:
+        day = by_day.setdefault((record.employee_id, record.date), {
+            'seconds': 0, 'completed': False, 'first_check_in': None,
+            'absent': False, 'leave': False,
+        })
+        if record.status == 'absent':
+            day['absent'] = True
+        if record.status == 'leave':
+            day['leave'] = True
+        if record.check_in and record.check_out:
+            day['completed'] = True
+            day['seconds'] += max(0, (record.check_out - record.check_in).total_seconds())
+            if day['first_check_in'] is None or record.check_in < day['first_check_in']:
+                day['first_check_in'] = record.check_in
+
+    summary = {'present': 0, 'late': 0, 'absent': 0, 'half_day': 0, 'leave': 0}
+    for day in by_day.values():
+        if day['seconds'] >= 4 * 60 * 60:
+            is_late = day['first_check_in'].time() > OFFICE_GRACE_END
+            summary['late' if is_late else 'present'] += 1
+        elif day['seconds'] > 0 or day['completed']:
+            summary['half_day'] += 1
+        elif day['first_check_in']:
+            is_late = day['first_check_in'].time() > OFFICE_GRACE_END
+            summary['late' if is_late else 'present'] += 1
+        elif day['leave']:
+            summary['leave'] += 1
+        elif day['absent']:
+            summary['absent'] += 1
+    return summary
+
+
+def _attendance_pay(salary):
+    """Return attendance-based pay from completed check-in/check-out sessions."""
     working_days = _get_month_working_days(
         salary.salary_month.year, salary.salary_month.month,
     )
@@ -119,25 +190,43 @@ def _verified_attendance_pay(salary):
             record for record in cached_attendances
             if record.date.year == salary.salary_month.year
             and record.date.month == salary.salary_month.month
-            and record.is_verified and record.check_in and record.check_out
+            and record.check_in and record.check_out
         ]
-        full_days = sum(record.status in ('present', 'late') for record in records)
-        half_days = sum(record.status == 'half_day' for record in records)
     else:
         records = Attendance.objects.filter(
             employee=salary.employee,
             date__year=salary.salary_month.year,
             date__month=salary.salary_month.month,
-            is_verified=True,
             check_in__isnull=False,
             check_out__isnull=False,
         )
-        full_days = records.filter(status__in=['present', 'late']).count()
-        half_days = records.filter(status='half_day').count()
+    minutes_by_day = _attendance_minutes_by_day(records)
+    full_days = sum(minutes >= 240 for minutes in minutes_by_day.values())
+    half_days = sum(0 < minutes < 240 for minutes in minutes_by_day.values())
     paid_days = min(full_days + half_days * 0.5, working_days)
     per_day_rate = round(float(salary.basic_salary) / working_days, 2) if working_days else 0
     attendance_pay = round(per_day_rate * paid_days, 2)
     return attendance_pay, round(attendance_pay + float(salary.bonus) - float(salary.deductions), 2)
+
+
+def _today_attendance_record(employee, day=None):
+    """Return today's active session, otherwise the latest completed session."""
+    day = day or timezone.localdate()
+    sessions = Attendance.objects.filter(employee=employee, date=day, check_in__isnull=False)
+    return (
+        sessions.filter(check_out__isnull=True).order_by('-check_in', '-pk').first()
+        or sessions.order_by('-check_in', '-pk').first()
+    )
+
+
+def _attendance_by_employee_for_day(employee_ids, day):
+    """Map each employee to their latest attendance session for one day."""
+    return {
+        record.employee_id: record
+        for record in Attendance.objects.filter(
+            employee_id__in=employee_ids, date=day,
+        ).order_by('employee_id', 'check_in', 'pk')
+    }
 
 
 def _parse_date(value):
@@ -184,17 +273,21 @@ def admin_dashboard(request):
     total_hr = Employee.objects.filter(is_hr=True).count()
     total_departments = Department.objects.count()
     today = timezone.localdate()
-    today_attendance = Attendance.objects.filter(date=today)
-    present_count = today_attendance.filter(status='present').count()
-    absent_count = today_attendance.filter(status='absent').count()
-    late_count = today_attendance.filter(status='late').count()
-    half_day_count = today_attendance.filter(status='half_day').count()
+    birthday_employees = Employee.objects.filter(
+        status='active', date_of_birth__month=today.month, date_of_birth__day=today.day,
+    ).order_by('emp_name')
+    today_sessions = list(Attendance.objects.filter(date=today).order_by('employee_id', 'check_in', 'pk'))
+    latest_today_by_employee = {record.employee_id: record for record in today_sessions}
+    present_count = sum(record.status == 'present' for record in latest_today_by_employee.values())
+    absent_count = sum(record.status == 'absent' for record in latest_today_by_employee.values())
+    late_count = sum(record.status == 'late' for record in latest_today_by_employee.values())
+    half_day_count = sum(record.status == 'half_day' for record in latest_today_by_employee.values())
     pending_leaves = Leave.objects.filter(status='pending').count()
     recent_employees = Employee.objects.order_by('-created_at')[:5]
     recent_leaves = Leave.objects.filter(status='pending').order_by('-applied_on')[:5]
     dept_wise = Department.objects.annotate(emp_count=Count('employee'))
     self_employee = _linked_attendance_employee(request)
-    self_attendance = Attendance.objects.filter(employee=self_employee, date=today).first() if self_employee else None
+    self_attendance = _today_attendance_record(self_employee, today) if self_employee else None
     self_leave = Leave.objects.filter(
         employee=self_employee, status='approved', start_date__lte=today, end_date__gte=today,
     ).first() if self_employee else None
@@ -214,12 +307,87 @@ def admin_dashboard(request):
         'clock_attendance': self_attendance,
         'on_leave': self_leave,
         'today': today,
+        'birthday_employees': birthday_employees,
         'office_location_configured': bool(
             getattr(settings, 'COMPANY_LATITUDE', None)
             and getattr(settings, 'COMPANY_LONGITUDE', None)
         ),
     }
     return render(request, 'admin/admin_dashboard.html', context)
+
+
+@login_required
+@admin_required
+def holiday_calendar_upload(request):
+    if request.method == 'POST':
+        upload = request.FILES.get('calendar_file')
+        if not upload or not upload.name.lower().endswith('.xlsx'):
+            messages.error(request, 'Choose a valid .xlsx leave calendar file.')
+            return redirect('Ems_app:holiday_calendar_upload')
+        year_match = re.search(r'(?<!\d)(20\d{2})(?!\d)', upload.name)
+        try:
+            workbook = load_workbook(upload, read_only=True, data_only=True)
+            sheet = next((ws for ws in workbook.worksheets if re.search(r'(?<!\d)(20\d{2})(?!\d)', ws.title)), workbook.active)
+            if not year_match:
+                year_match = re.search(r'(?<!\d)(20\d{2})(?!\d)', sheet.title)
+            if not year_match:
+                raise ValueError('The calendar year must appear in the file name or sheet name (for example, 2026).')
+            year = int(year_match.group(1))
+            if not 2000 <= year <= 2100:
+                raise ValueError('The calendar year is outside the supported range.')
+
+            rows = sheet.iter_rows(values_only=True)
+            header_row = None
+            header_index = None
+            for row_index, row in enumerate(rows):
+                headers = {str(value).strip().casefold(): index for index, value in enumerate(row) if value is not None}
+                if {'month', 'date', 'occasion'}.issubset(headers):
+                    header_row, header_index = row_index, headers
+                    break
+            if header_index is None:
+                raise ValueError('The sheet needs Month, Date, and Occasion columns.')
+
+            month_numbers = {name.casefold(): number for number, name in enumerate(calendar.month_name) if name}
+            imported = {}
+            for row_index, row in enumerate(sheet.iter_rows(min_row=header_row + 2, values_only=True), header_row + 2):
+                month_value = row[header_index['month']] if len(row) > header_index['month'] else None
+                day_value = row[header_index['date']] if len(row) > header_index['date'] else None
+                name_value = row[header_index['occasion']] if len(row) > header_index['occasion'] else None
+                if month_value is None and day_value is None and name_value is None:
+                    continue
+                if month_value is None:
+                    continue
+                month_number = month_numbers.get(str(month_value).strip().casefold())
+                name = str(name_value).strip() if name_value is not None else ''
+                try:
+                    day_number = int(day_value)
+                    if not month_number or not name:
+                        raise ValueError
+                    holiday_date = date(year, month_number, day_number)
+                except (TypeError, ValueError):
+                    raise ValueError(f'Invalid month, date, or occasion on spreadsheet row {row_index}.')
+                if holiday_date in imported:
+                    raise ValueError(f'The date {holiday_date:%d %b %Y} is listed more than once.')
+                imported[holiday_date] = name
+            workbook.close()
+            if not imported:
+                raise ValueError('No holiday dates were found in the calendar.')
+        except Exception as error:
+            messages.error(request, f'Calendar was not imported: {error}')
+            return redirect('Ems_app:holiday_calendar_upload')
+
+        with transaction.atomic():
+            CompanyHoliday.objects.filter(year=year).delete()
+            CompanyHoliday.objects.bulk_create([
+                CompanyHoliday(date=holiday_date, year=year, name=name)
+                for holiday_date, name in imported.items()
+            ])
+        messages.success(request, f'Imported {len(imported)} holiday dates for {year}. Sundays and second Saturdays remain weekly holidays.')
+        return redirect('Ems_app:holiday_calendar_upload')
+
+    return render(request, 'admin/holiday_calendar_upload.html', {
+        'holidays': CompanyHoliday.objects.all(),
+    })
 
 
 # ============================================================
@@ -302,10 +470,7 @@ def employee_list(request):
         )
     employees = list(employees.order_by('emp_name'))
     today = timezone.localdate()
-    attendance_by_employee = {
-        attendance.employee_id: attendance
-        for attendance in Attendance.objects.filter(employee_id__in=[e.pk for e in employees], date=today)
-    }
+    attendance_by_employee = _attendance_by_employee_for_day([e.pk for e in employees], today)
     for employee in employees:
         employee.today_attendance = attendance_by_employee.get(employee.pk)
     return render(request, 'admin/employee_list.html', {
@@ -356,7 +521,7 @@ def team_calendar(request):
         (item.employee_id, item.date): item
         for item in Attendance.objects.filter(
             employee_id__in=employee_ids, date__gte=month_start, date__lte=month_end,
-        )
+        ).order_by('employee_id', 'date', 'check_in', 'pk')
     }
     approved_leaves = Leave.objects.filter(
         employee_id__in=employee_ids,
@@ -382,10 +547,7 @@ def team_calendar(request):
             'is_weekend': day.weekday() >= 5,
         })
 
-    today_attendance = {
-        item.employee_id: item
-        for item in Attendance.objects.filter(employee_id__in=employee_ids, date=today)
-    }
+    today_attendance = _attendance_by_employee_for_day(employee_ids, today)
     today_leave_ids = set(Leave.objects.filter(
         employee_id__in=employee_ids,
         status='approved',
@@ -399,7 +561,7 @@ def team_calendar(request):
         and not (today_attendance.get(employee.pk) and today_attendance[employee.pk].check_in)
     ]
 
-    on_time_count = late_count = home_count = pending_count = 0
+    on_time_count = late_count = home_count = 0
     for employee in employees:
         employee.today_attendance = today_attendance.get(employee.pk)
         attendance = employee.today_attendance
@@ -410,8 +572,6 @@ def team_calendar(request):
                 late_count += 1
             if attendance.work_mode == 'home' and attendance.check_in:
                 home_count += 1
-            if attendance.check_in and attendance.check_out and not attendance.is_verified:
-                pending_count += 1
 
         employee.calendar_days = []
         for day_info in month_days:
@@ -455,7 +615,6 @@ def team_calendar(request):
                 'kind': kind,
                 'label': label,
                 'short_label': short_label,
-                'pending_review': bool(record and record.check_in and record.check_out and not record.is_verified),
                 'is_today': day == today,
             })
 
@@ -477,7 +636,6 @@ def team_calendar(request):
         'on_time_count': on_time_count,
         'late_count': late_count,
         'home_count': home_count,
-        'pending_count': pending_count,
     })
 
 
@@ -586,7 +744,7 @@ def employee_bulk_upload(request):
             return render(request, 'admin/employee_bulk_upload.html')
         ws = wb.active
         header = [(cell.value or '').strip().lower() for cell in ws[1]]
-        required_cols = ['first_name', 'last_name', 'email', 'joining_date']
+        required_cols = ['first_name', 'last_name', 'email', 'joining_date', 'department', 'designation']
         missing = [c for c in required_cols if c not in header]
         if missing:
             messages.error(request, f'Missing required columns: {", ".join(missing)}.')
@@ -623,12 +781,17 @@ def employee_bulk_upload(request):
                     failed.append((row_num, f'Employee code "{emp_code}" already exists'))
                     continue
             dept_name = val('department')
-            dept = None
-            if dept_name:
-                dept = Department.objects.filter(dept_name__iexact=str(dept_name).strip()).first()
-                if not dept:
-                    failed.append((row_num, f'Department "{dept_name}" not found'))
-                    continue
+            if not dept_name:
+                failed.append((row_num, 'Missing department'))
+                continue
+            dept = Department.objects.filter(dept_name__iexact=str(dept_name).strip()).first()
+            if not dept:
+                failed.append((row_num, f'Department "{dept_name}" not found'))
+                continue
+            designation = str(val('designation') or '').strip()
+            if not designation:
+                failed.append((row_num, 'Missing designation'))
+                continue
             joining = _parse_date(val('joining_date'))
             if not joining:
                 failed.append((row_num, 'Invalid joining_date'))
@@ -665,7 +828,7 @@ def employee_bulk_upload(request):
                     date_of_birth=dob,
                     department=dept,
                     joining_date=joining,
-                    designation=val('designation') or '',
+                    designation=designation,
                     location=val('location') or 'Operational Office',
                     experience=str(val('experience') or ''),
                     current_salary=current_salary,
@@ -838,7 +1001,7 @@ def attendance_list(request):
         qs = qs.filter(date=today)
         date_str = ''
 
-    qs = qs.order_by('-date', 'employee__emp_name')
+    qs = qs.order_by('-date', 'employee__emp_name', '-check_in', '-pk')
 
     # ---------- Summary for the filtered set ----------
     summary = {
@@ -883,11 +1046,8 @@ def attendance_create(request):
         form = ManualAttendanceForm(request.POST)
         if form.is_valid():
             attendance = form.save(commit=False)
-            attendance.is_verified = False
-            attendance.verified_by = None
-            attendance.verified_at = None
             attendance.save()
-            messages.success(request, 'Attendance entry created. It is awaiting HR verification.')
+            messages.success(request, 'Attendance entry created.')
             return redirect('Ems_app:attendance_list')
     else:
         form = ManualAttendanceForm()
@@ -912,14 +1072,14 @@ def employee_attendance(request):
         return redirect('Accounts:dashboard_redirect')
     attendances = Attendance.objects.filter(employee=employee).order_by('-date')
     today = timezone.localdate()
-    today_attendance = attendances.filter(date=today).first()
+    today_attendance = _today_attendance_record(employee, today)
     on_leave = Leave.objects.filter(
         employee=employee, status='approved',
         start_date__lte=today, end_date__gte=today,
     ).first()
     return render(request, 'employee/attendance.html', {
         'attendance': today_attendance,
-        'attendances': attendances,
+        'attendances': attendances.order_by('-date', '-check_in', '-pk'),
         'today': today,
         'on_leave': on_leave,
         'office_location_configured': bool(
@@ -950,11 +1110,11 @@ def employee_attendance_calendar(request, pk=None):
             raise ValueError
     except (TypeError, ValueError):
         year, month = today.year, today.month
-    attendance_by_date = {
-        item.date: item for item in Attendance.objects.filter(
-            employee=employee, date__year=year, date__month=month,
-        )
-    }
+    attendance_by_date = {}
+    for item in Attendance.objects.filter(
+        employee=employee, date__year=year, date__month=month,
+    ).order_by('date', 'check_in', 'pk'):
+        attendance_by_date.setdefault(item.date, []).append(item)
     weeks = []
     for dates in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
         week = []
@@ -962,7 +1122,7 @@ def employee_attendance_calendar(request, pk=None):
             week.append({
                 'date': day,
                 'in_month': day.month == month,
-                'attendance': attendance_by_date.get(day),
+                'attendances': attendance_by_date.get(day, []),
                 'holiday_name': _attendance_holiday_name(day),
             })
         weeks.append(week)
@@ -977,11 +1137,43 @@ def employee_attendance_calendar(request, pk=None):
         'selected_month': month,
         'selected_year': year,
         'calendar_for_other': pk is not None and role in ('admin', 'hr'),
+        'can_manage_calendar': role in ('admin', 'hr'),
         'month_label': date(year, month, 1).strftime('%B %Y'),
         'previous_month': previous,
         'next_month': next_month,
         'today': today,
     })
+
+
+def _office_geofence_error(request, action):
+    """Return an error message when an office punch is outside the configured geofence."""
+    company_lat = getattr(settings, 'COMPANY_LATITUDE', None)
+    company_lon = getattr(settings, 'COMPANY_LONGITUDE', None)
+    if company_lat in (None, '') or company_lon in (None, ''):
+        return 'Office location is not configured yet. Contact the administrator or choose Work from home.'
+    try:
+        company_lat = float(company_lat)
+        company_lon = float(company_lon)
+        employee_lat = float(request.POST.get('latitude', ''))
+        employee_lon = float(request.POST.get('longitude', ''))
+        if not all(math.isfinite(value) for value in (company_lat, company_lon, employee_lat, employee_lon)):
+            raise ValueError
+        if not (-90 <= company_lat <= 90 and -90 <= employee_lat <= 90
+                and -180 <= company_lon <= 180 and -180 <= employee_lon <= 180):
+            raise ValueError
+    except (TypeError, ValueError):
+        return 'Office location could not be verified. Allow location access and try again, or choose Work from home.'
+
+    radius = max(1, int(getattr(settings, 'COMPANY_GEOFENCE_RADIUS_METERS', 150)))
+    lat1, lat2 = math.radians(company_lat), math.radians(employee_lat)
+    dlat = lat2 - lat1
+    dlon = math.radians(employee_lon - company_lon)
+    haversine = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    haversine = min(1.0, max(0.0, haversine))
+    distance = 6_371_000 * 2 * math.atan2(math.sqrt(haversine), math.sqrt(1 - haversine))
+    if distance > radius:
+        return f'Office {action} is allowed within {radius} meters of the company location. Choose Work from home if you are elsewhere.'
+    return None
 
 
 @login_required
@@ -1001,29 +1193,9 @@ def check_in(request):
         return redirect('Ems_app:employee_attendance')
 
     if work_mode == 'office':
-        company_lat = getattr(settings, 'COMPANY_LATITUDE', None)
-        company_lon = getattr(settings, 'COMPANY_LONGITUDE', None)
-        try:
-            company_lat = float(company_lat)
-            company_lon = float(company_lon)
-            employee_lat = float(request.POST.get('latitude', ''))
-            employee_lon = float(request.POST.get('longitude', ''))
-            if not all(math.isfinite(value) for value in (company_lat, company_lon, employee_lat, employee_lon)):
-                raise ValueError
-            if not (-90 <= company_lat <= 90 and -90 <= employee_lat <= 90
-                    and -180 <= company_lon <= 180 and -180 <= employee_lon <= 180):
-                raise ValueError
-        except (TypeError, ValueError):
-            messages.error(request, 'Office location is not configured or your location could not be read. Contact HR or choose Work from home.')
-            return redirect('Ems_app:employee_attendance')
-        radius = max(1, int(getattr(settings, 'COMPANY_GEOFENCE_RADIUS_METERS', 150)))
-        lat1, lat2 = math.radians(company_lat), math.radians(employee_lat)
-        dlat = lat2 - lat1
-        dlon = math.radians(employee_lon - company_lon)
-        haversine = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-        distance = 6_371_000 * 2 * math.atan2(math.sqrt(haversine), math.sqrt(1 - haversine))
-        if distance > radius:
-            messages.error(request, f'Office check-in is allowed within {radius} meters of the company location.')
+        geofence_error = _office_geofence_error(request, 'check-in')
+        if geofence_error:
+            messages.error(request, geofence_error)
             return redirect('Ems_app:employee_attendance')
 
     today = timezone.localdate()
@@ -1036,27 +1208,23 @@ def check_in(request):
     ).exists():
         messages.error(request, 'You are on approved leave today and cannot check in.')
         return redirect('Ems_app:employee_attendance')
-    att, _ = Attendance.objects.get_or_create(
-        employee=employee, date=today,
-        defaults={'status': 'present'},
-    )
-    if att.check_in:
-        messages.warning(request, 'You have already checked in today.')
-        return redirect('Ems_app:employee_attendance')
-    if att.status == 'leave':
+    if Attendance.objects.filter(employee=employee, date=today, status='leave').exists():
         messages.error(request, 'You are marked on leave today. Contact HR if this is incorrect.')
         return redirect('Ems_app:employee_attendance')
+    if Attendance.objects.filter(
+        employee=employee, date=today,
+        check_in__isnull=False, check_out__isnull=True,
+    ).exists():
+        messages.warning(request, 'You have already checked in. Check out before starting another session.')
+        return redirect('Ems_app:employee_attendance')
     now = timezone.localtime()
-    att.check_in = now
-    att.work_mode = work_mode
-    att.is_verified = False
-    att.verified_by = None
-    att.verified_at = None
-    if now.time() <= OFFICE_GRACE_END:
-        att.status = 'present'
-    else:
-        att.status = 'late'
-    att.save()
+    Attendance.objects.create(
+        employee=employee,
+        date=today,
+        check_in=now,
+        work_mode=work_mode,
+        status='present' if now.time() <= OFFICE_GRACE_END else 'late',
+    )
     messages.success(request, f'Checked in at {now.strftime("%H:%M")}.')
     return redirect('Ems_app:employee_attendance')
 
@@ -1070,40 +1238,25 @@ def check_out(request):
         messages.error(request, 'No employee attendance profile is linked to your account.')
         return redirect('Accounts:dashboard_redirect')
     today = timezone.localdate()
-    att = Attendance.objects.filter(employee=employee, date=today).first()
-    if not att or not att.check_in:
+    att = Attendance.objects.filter(
+        employee=employee, date=today,
+        check_in__isnull=False, check_out__isnull=True,
+    ).order_by('-check_in', '-pk').first()
+    if not att:
         messages.error(request, 'Please check in first.')
         return redirect('Ems_app:employee_attendance')
-    if att.check_out:
-        messages.warning(request, 'You have already checked out today.')
-        return redirect('Ems_app:employee_attendance')
+    if att.work_mode == 'office':
+        geofence_error = _office_geofence_error(request, 'check-out')
+        if geofence_error:
+            messages.error(request, geofence_error)
+            return redirect('Ems_app:employee_attendance')
     now = timezone.localtime()
     att.check_out = now
     if (now - att.check_in).total_seconds() < 4 * 60 * 60:
         att.status = 'half_day'
-    att.is_verified = False
-    att.verified_by = None
-    att.verified_at = None
     att.save()
-    messages.success(request, f'Checked out at {now.strftime("%H:%M")}. Total: {att.working_hours}.')
+    messages.success(request, f'Checked out at {now.strftime("%H:%M")}. Total: {att.working_hours}. You can check in again.')
     return redirect('Ems_app:employee_attendance')
-
-
-@login_required
-@admin_or_hr_required
-def attendance_verify(request, pk):
-    if request.method != 'POST':
-        return redirect('Ems_app:attendance_list')
-    attendance = get_object_or_404(Attendance, pk=pk)
-    if not attendance.check_in or not attendance.check_out:
-        messages.error(request, 'Attendance can be verified after check-out is recorded.')
-    else:
-        attendance.is_verified = True
-        attendance.verified_by = request.user
-        attendance.verified_at = timezone.now()
-        attendance.save(update_fields=['is_verified', 'verified_by', 'verified_at', 'updated_at'])
-        messages.success(request, f'Attendance for {attendance.employee.emp_name} verified.')
-    return redirect(request.META.get('HTTP_REFERER') or 'Ems_app:attendance_list')
 
 
 @login_required
@@ -1127,9 +1280,6 @@ def attendance_edit(request, pk):
         att.check_in = parse_dt(check_in_str)
         att.check_out = parse_dt(check_out_str)
         att.status = status
-        att.is_verified = False
-        att.verified_by = None
-        att.verified_at = None
         att.save()
         messages.success(request, 'Attendance corrected successfully!')
         return redirect('Ems_app:attendance_list')
@@ -1182,16 +1332,10 @@ def employee_monthly_attendance(request, pk):
         employee=employee,
         date__month=month,
         date__year=year,
-    ).order_by('date')
+    ).order_by('date', 'check_in', 'pk')
 
     # ---------- Summary counts ----------
-    summary = {
-        'present':  attendances.filter(status='present').count(),
-        'absent':   attendances.filter(status='absent').count(),
-        'late':     attendances.filter(status='late').count(),
-        'half_day': attendances.filter(status='half_day').count(),
-        'leave':    attendances.filter(status='leave').count(),
-    }
+    summary = _attendance_status_summary(attendances)
 
     # ---------- Total working hours ----------
     total_minutes = sum(a.working_minutes for a in attendances)
@@ -1212,17 +1356,16 @@ def employee_monthly_attendance(request, pk):
         salary_month__month=month,
         salary_month__year=year,
     ).first()
-    verified_attendances = attendances.filter(
-        is_verified=True, check_in__isnull=False, check_out__isnull=False,
-    )
-    verified_paid_days = (
-        verified_attendances.filter(status__in=['present', 'late']).count()
-        + verified_attendances.filter(status='half_day').count() * 0.5
+    completed_sessions = list(attendances.filter(check_in__isnull=False, check_out__isnull=False))
+    minutes_by_day = _attendance_minutes_by_day(completed_sessions)
+    completed_paid_days = (
+        sum(minutes >= 240 for minutes in minutes_by_day.values())
+        + sum(0 < minutes < 240 for minutes in minutes_by_day.values()) * 0.5
     )
     month_working_days = _get_month_working_days(year, month)
     monthly_base_salary = salary.basic_salary if salary else employee.current_salary
-    verified_attendance_salary = round(
-        float(monthly_base_salary or 0) * verified_paid_days / month_working_days, 2,
+    attendance_salary = round(
+        float(monthly_base_salary or 0) * completed_paid_days / month_working_days, 2,
     ) if month_working_days else 0
 
     # ---------- Dropdown choices ----------
@@ -1236,10 +1379,7 @@ def employee_monthly_attendance(request, pk):
         'total_working_hours': total_working_hours,
         'leaves': leaves,
         'salary': salary,
-        'verified_attendance_salary': verified_attendance_salary,
-        'pending_verification_count': attendances.filter(
-            check_in__isnull=False, check_out__isnull=False, is_verified=False,
-        ).count(),
+        'attendance_salary': attendance_salary,
         'month_label': f'{month_name} {year}',
         'selected_month': month,
         'selected_year': year,
@@ -1407,24 +1547,22 @@ def attendance_bulk_upload(request):
             else:
                 status = 'absent'
 
-            existing = Attendance.objects.filter(employee=emp, date=att_date).first()
+            existing = Attendance.objects.filter(employee=emp, date=att_date).order_by('-attendance_id').first()
             if existing and existing.status == 'leave':
                 skipped += 1
                 continue
-
-            _, is_new = Attendance.objects.update_or_create(
-                employee=emp, date=att_date,
-                defaults={
-                    'check_in': check_in,
-                    'check_out': check_out,
-                    'status': status,
-                    'is_verified': False,
-                    'verified_by': None,
-                    'verified_at': None,
-                },
-            )
-            if is_new: created += 1
-            else:      updated += 1
+            if existing:
+                existing.check_in = check_in
+                existing.check_out = check_out
+                existing.status = status
+                existing.save()
+                updated += 1
+            else:
+                Attendance.objects.create(
+                    employee=emp, date=att_date, check_in=check_in,
+                    check_out=check_out, status=status,
+                )
+                created += 1
 
         messages.success(
             request,
@@ -1491,6 +1629,8 @@ def device_punch(request):
         status = payload.get('status', 'in')
     except (KeyError, ValueError, json.JSONDecodeError):
         return JsonResponse({'error': 'invalid payload'}, status=400)
+    if status not in ('in', 'out'):
+        return JsonResponse({'error': 'status must be in or out'}, status=400)
     employee = (
         Employee.objects.filter(emp_id=pin).first()
         or Employee.objects.filter(employee_code__iexact=pin).first()
@@ -1500,12 +1640,12 @@ def device_punch(request):
     if not employee:
         return JsonResponse({'error': f'unknown employee: {pin}'}, status=404)
     date = punch_time.date()
-    att, _ = Attendance.objects.get_or_create(
-        employee=employee, date=date,
-        defaults={'status': 'absent'},
-    )
+    att = Attendance.objects.filter(
+        employee=employee, date=date, check_in__isnull=False, check_out__isnull=True,
+    ).order_by('-check_in', '-pk').first()
     if status == 'in':
-        if not att.check_in:
+        if not att:
+            att = Attendance(employee=employee, date=date, work_mode='office', status='absent')
             punch_clock = punch_time.time()
             if punch_clock <= OFFICE_GRACE_END:
                 att.status = 'present'
@@ -1513,6 +1653,8 @@ def device_punch(request):
                 att.status = 'late'
             att.check_in = punch_time
     elif status == 'out':
+        if not att:
+            return JsonResponse({'error': 'no open check-in session'}, status=409)
         att.check_out = punch_time
         if att.status == 'absent' and att.check_in:
             att.status = 'late'
@@ -1671,7 +1813,7 @@ def salary_list(request):
         salaries = salaries.filter(salary_month__year=int(year))
     salaries = list(salaries.order_by('-salary_month', 'employee__emp_name'))
     for salary in salaries:
-        _, salary.calculated_net_salary = _verified_attendance_pay(salary)
+        _, salary.calculated_net_salary = _attendance_pay(salary)
 
     current_year = timezone.now().year
     years = list(range(current_year - 3, current_year + 2))
@@ -1773,7 +1915,7 @@ def salary_delete(request, pk):
         salary.delete()
         messages.success(request, 'Salary record deleted successfully!')
         return redirect('Ems_app:salary_list')
-    _, salary.calculated_net_salary = _verified_attendance_pay(salary)
+        _, salary.calculated_net_salary = _attendance_pay(salary)
     return render(request, 'hr/salary_confirm_delete.html', {'salary': salary})
 
 
@@ -1811,14 +1953,14 @@ def salary_payslip(request, pk):
         employee=employee,
         date__gte=month_start,
         date__lte=month_end,
-        is_verified=True,
         check_in__isnull=False,
         check_out__isnull=False,
     )
-    present_days = month_qs.filter(status='present').count()
-    late_days    = month_qs.filter(status='late').count()
-    half_days    = month_qs.filter(status='half_day').count()
-    absent_days  = month_qs.filter(status='absent').count()
+    month_summary = _attendance_status_summary(month_qs)
+    present_days = month_summary['present']
+    late_days = month_summary['late']
+    half_days = month_summary['half_day']
+    absent_days = month_summary['absent']
 
     # ---------- Total working hours ----------
     total_minutes = sum(a.working_minutes for a in month_qs)
@@ -1844,7 +1986,7 @@ def salary_payslip(request, pk):
     per_day_rate = round(float(salary.basic_salary) / working_days_in_month, 2) if working_days_in_month else 0
     attendance_salary = round(per_day_rate * paid_days, 2)
     total_earnings = round(attendance_salary + float(salary.bonus), 2)
-    _, calculated_net_salary = _verified_attendance_pay(salary)
+    _, calculated_net_salary = _attendance_pay(salary)
 
     context = {
         'salary': salary,
@@ -1860,10 +2002,6 @@ def salary_payslip(request, pk):
         'attendance_salary': attendance_salary,
         'total_earnings': total_earnings,
         'calculated_net_salary': calculated_net_salary,
-        'pending_verification_count': Attendance.objects.filter(
-            employee=employee, date__gte=month_start, date__lte=month_end,
-            check_in__isnull=False, check_out__isnull=False, is_verified=False,
-        ).count(),
         'total_working_hours': total_working_hours,
         'generated_on': timezone.now(),
     }
@@ -1915,14 +2053,14 @@ def salary_payslip_pdf(request, pk):
         employee=employee,
         date__gte=month_start,
         date__lte=month_end,
-        is_verified=True,
         check_in__isnull=False,
         check_out__isnull=False,
     )
-    present_days = month_qs.filter(status='present').count()
-    late_days    = month_qs.filter(status='late').count()
-    half_days    = month_qs.filter(status='half_day').count()
-    absent_days  = month_qs.filter(status='absent').count()
+    month_summary = _attendance_status_summary(month_qs)
+    present_days = month_summary['present']
+    late_days = month_summary['late']
+    half_days = month_summary['half_day']
+    absent_days = month_summary['absent']
     total_minutes = sum(a.working_minutes for a in month_qs)
     total_hours = total_minutes // 60
     total_mins  = total_minutes % 60
@@ -1945,7 +2083,7 @@ def salary_payslip_pdf(request, pk):
     paid_days = min(paid_days, working_days_in_month)  # cap at working days
     per_day_rate = round(float(salary.basic_salary) / working_days_in_month, 2) if working_days_in_month else 0
     attendance_salary = round(per_day_rate * paid_days, 2)
-    _, calculated_net_salary = _verified_attendance_pay(salary)
+    _, calculated_net_salary = _attendance_pay(salary)
 
     # ---------- Build PDF ----------
     buffer = BytesIO()
@@ -2364,15 +2502,26 @@ def profile(request):
     except Employee.DoesNotExist:
         messages.error(request, 'No employee record linked to your account.')
         return redirect('Accounts:logout')
+    user_profile = request.user.profile
     if request.method == 'POST':
-        employee.first_name = request.POST.get('first_name', employee.first_name)
-        employee.last_name = request.POST.get('last_name', employee.last_name)
-        employee.phone = request.POST.get('phone') or None
-        employee.designation = request.POST.get('designation', employee.designation)
-        employee.save()
-        messages.success(request, 'Profile updated successfully!')
-        return redirect('Ems_app:profile')
-    return render(request, 'employee/profile.html', {'employee': employee})
+        photo_form = ProfilePictureForm(request.POST, request.FILES, instance=user_profile)
+        if photo_form.is_valid():
+            photo_form.save()
+            employee.first_name = (request.POST.get('first_name', employee.first_name) or '').strip()
+            employee.last_name = (request.POST.get('last_name', employee.last_name) or '').strip()
+            employee.phone = request.POST.get('phone', employee.phone) or None
+            employee.designation = (request.POST.get('designation', employee.designation) or '').strip()
+            employee.save()
+            messages.success(request, 'Profile updated successfully.')
+            return redirect('Ems_app:profile')
+        messages.error(request, 'Please choose a valid profile image.')
+    else:
+        photo_form = ProfilePictureForm(instance=user_profile)
+    return render(request, 'employee/profile.html', {
+        'employee': employee,
+        'user_profile': user_profile,
+        'photo_form': photo_form,
+    })
 
 
 # ============================================================
@@ -2386,14 +2535,18 @@ def employee_dashboard(request):
     except Employee.DoesNotExist:
         messages.error(request, 'No employee record linked to your account.')
         return redirect('Accounts:logout')
-    total_present = Attendance.objects.filter(employee=employee, status='present').count()
-    total_absent = Attendance.objects.filter(employee=employee, status='absent').count()
+    lifetime_summary = _attendance_status_summary(Attendance.objects.filter(employee=employee))
+    total_present = lifetime_summary['present']
+    total_absent = lifetime_summary['absent']
     total_leaves = Leave.objects.filter(employee=employee).count()
     pending_leaves = Leave.objects.filter(employee=employee, status='pending').count()
     recent_attendance = Attendance.objects.filter(employee=employee).order_by('-date')[:5]
     recent_leaves = Leave.objects.filter(employee=employee).order_by('-applied_on')[:5]
     today = timezone.localdate()
-    today_attendance = Attendance.objects.filter(employee=employee, date=today).first()
+    birthday_employees = Employee.objects.filter(
+        status='active', date_of_birth__month=today.month, date_of_birth__day=today.day,
+    ).order_by('emp_name')
+    today_attendance = _today_attendance_record(employee, today)
     today_leave = Leave.objects.filter(
         employee=employee, status='approved', start_date__lte=today, end_date__gte=today,
     ).first()
@@ -2403,21 +2556,16 @@ def employee_dashboard(request):
     ).first()
     month_attendance = Attendance.objects.filter(
         employee=employee, date__gte=month_start, date__lte=today,
-        is_verified=True, check_in__isnull=False, check_out__isnull=False,
+        check_in__isnull=False, check_out__isnull=False,
     )
-    paid_days = (
-        month_attendance.filter(status__in=['present', 'late']).count()
-        + month_attendance.filter(status='half_day').count() * 0.5
-    )
+    minutes_by_day = _attendance_minutes_by_day(month_attendance)
+    paid_days = sum(minutes >= 240 for minutes in minutes_by_day.values())
+    paid_days += sum(0 < minutes < 240 for minutes in minutes_by_day.values()) * 0.5
     working_days = _get_month_working_days(today.year, today.month)
     monthly_base_salary = month_salary.basic_salary if month_salary else employee.current_salary
-    verified_month_salary = round(
+    month_attendance_pay = round(
         float(monthly_base_salary or 0) * paid_days / working_days, 2,
     ) if working_days else 0
-    pending_verification_count = Attendance.objects.filter(
-        employee=employee, date__gte=month_start, date__lte=today,
-        check_in__isnull=False, check_out__isnull=False, is_verified=False,
-    ).count()
     context = {
         'employee': employee,
         'total_present': total_present,
@@ -2429,12 +2577,12 @@ def employee_dashboard(request):
         'today_attendance': today_attendance,
         'today_leave': today_leave,
         'today': today,
+        'birthday_employees': birthday_employees,
         'office_location_configured': bool(
             getattr(settings, 'COMPANY_LATITUDE', None)
             and getattr(settings, 'COMPANY_LONGITUDE', None)
         ),
-        'verified_month_salary': verified_month_salary,
-        'pending_verification_count': pending_verification_count,
+        'month_attendance_pay': month_attendance_pay,
         'salary_month_label': today.strftime('%B %Y'),
     }
     return render(request, 'employee/employee_dashboard.html', context)
@@ -2444,14 +2592,18 @@ def employee_dashboard(request):
 @hr_required
 def hr_dashboard(request):
     today = timezone.localdate()
+    birthday_employees = Employee.objects.filter(
+        status='active', date_of_birth__month=today.month, date_of_birth__day=today.day,
+    ).order_by('emp_name')
     total_employees = Employee.objects.count()
-    present_count = Attendance.objects.filter(date=today, status='present').count()
-    absent_count = Attendance.objects.filter(date=today, status='absent').count()
+    today_sessions = _attendance_by_employee_for_day(Employee.objects.values_list('pk', flat=True), today)
+    present_count = sum(record.status == 'present' for record in today_sessions.values())
+    absent_count = sum(record.status == 'absent' for record in today_sessions.values())
     pending_leaves = Leave.objects.filter(status='pending').count()
     recent_leaves = Leave.objects.filter(status='pending').order_by('-applied_on')[:5]
     recent_attendances = Attendance.objects.filter(date=today)[:5]
     self_employee = _linked_attendance_employee(request)
-    self_attendance = Attendance.objects.filter(employee=self_employee, date=today).first() if self_employee else None
+    self_attendance = _today_attendance_record(self_employee, today) if self_employee else None
     self_leave = Leave.objects.filter(
         employee=self_employee, status='approved', start_date__lte=today, end_date__gte=today,
     ).first() if self_employee else None
@@ -2466,6 +2618,7 @@ def hr_dashboard(request):
         'clock_attendance': self_attendance,
         'on_leave': self_leave,
         'today': today,
+        'birthday_employees': birthday_employees,
         'office_location_configured': bool(
             getattr(settings, 'COMPANY_LATITUDE', None)
             and getattr(settings, 'COMPANY_LONGITUDE', None)
@@ -2506,12 +2659,7 @@ def reports(request):
         date__gte=month_start, date__lte=month_end
     ).select_related('employee', 'employee__department').order_by('-date', 'employee__emp_name')
 
-    attendance_summary = {
-        'present':  monthly_attendance.filter(status='present').count(),
-        'absent':   monthly_attendance.filter(status='absent').count(),
-        'late':     monthly_attendance.filter(status='late').count(),
-        'half_day': monthly_attendance.filter(status='half_day').count(),
-    }
+    attendance_summary = _attendance_status_summary(monthly_attendance)
     attendance_details = {
         'present':  monthly_attendance.filter(status='present'),
         'absent':   monthly_attendance.filter(status='absent'),
@@ -2544,7 +2692,7 @@ def reports(request):
         total_deductions=Sum('deductions'),
     )
     salary_summary['total_net'] = round(
-        sum(_verified_attendance_pay(record)[1] for record in salary_records), 2,
+        sum(_attendance_pay(record)[1] for record in salary_records), 2,
     )
 
     dept_wise = Department.objects.annotate(emp_count=Count('employee'))

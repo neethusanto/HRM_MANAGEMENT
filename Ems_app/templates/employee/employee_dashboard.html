@@ -8,22 +8,23 @@
     <div>
         <h2>Welcome, {{ employee.emp_name }}!</h2>
         <p class="text-muted mb-0">
-            {{ employee.designation|default:"Employee" }} &middot; {{ employee.department.dept_name|default:"No Department" }} &middot; {{ employee.location|default:"Operational Office" }}
+            {{ employee.designation|default:"Employee" }} &middot; {{ employee.department.dept_name|default:"No Department" }} &middot; {% if today_attendance and today_attendance.check_in %}{{ today_attendance.get_work_mode_display }}{% else %}{{ employee.location|default:"Operational Office" }}{% endif %}
         </p>
     </div>
 </div>
 
 {% include 'employee/_attendance_clock.html' with clock_attendance=today_attendance on_leave=today_leave %}
+{% include 'employee/_birthday_wishes.html' %}
 
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
             <h5 class="mb-1">{{ salary_month_label }} attendance pay</h5>
-            <p class="text-muted mb-0">Calculated from attendance verified by HR, against your monthly salary.</p>
+            <p class="text-muted mb-0">Calculated from completed attendance sessions against your monthly salary.</p>
         </div>
         <div class="text-end">
-            <div class="fs-3 fw-bold text-primary">&#8377;{{ verified_month_salary|floatformat:2 }}</div>
-            <small class="text-muted">{% if pending_verification_count %}{{ pending_verification_count }} completed day(s) awaiting HR verification{% else %}Verified attendance only{% endif %}</small>
+            <div class="fs-3 fw-bold text-primary">&#8377;{{ month_attendance_pay|floatformat:2 }}</div>
+            <small class="text-muted">Calculated from completed attendance sessions</small>
         </div>
     </div>
 </div>

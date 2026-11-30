@@ -3,83 +3,131 @@
 
 {% block title %}My Profile{% endblock %}
 
+{% block extra_css %}
+<style>
+  .profile-layout { display:grid; grid-template-columns:minmax(260px,320px) minmax(0,1fr); gap:24px; align-items:start; width:100%; max-width:1500px; margin:0 auto; }
+  .profile-card, .profile-section { overflow:hidden; border:1px solid var(--border); border-radius:16px; background:var(--bg-surface); box-shadow:var(--shadow-sm); }
+  .profile-card { position:relative; isolation:isolate; padding:30px 24px 24px; text-align:center; transition:box-shadow .2s ease,border-color .2s ease; }
+  .profile-card::before { content:""; position:absolute; z-index:0; inset:0 0 auto; height:116px; background:linear-gradient(125deg,var(--primary),var(--accent)); }
+  .profile-card > * { position:relative; z-index:1; }
+  .profile-card:hover { border-color:var(--accent-border); box-shadow:var(--shadow-md); }
+  .profile-photo { width:124px; height:124px; display:grid; place-items:center; margin:0 auto 16px; overflow:hidden; border:5px solid var(--bg-surface); border-radius:50%; background:var(--accent-soft); box-shadow:0 0 0 1px var(--accent-border),0 9px 22px rgba(0,0,0,.18); color:var(--accent); font-size:2.15rem; font-weight:800; }
+  .profile-photo img { width:100%; height:100%; object-fit:cover; }
+  .profile-card h3 { margin:0; color:var(--text); font-size:1.22rem; font-weight:750; }
+  .profile-card .profile-designation { margin-top:4px; color:var(--text-muted); font-size:.9rem; }
+  .profile-card .profile-badges { display:flex; flex-wrap:wrap; justify-content:center; gap:7px; margin-top:14px; }
+  .profile-badge { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--border); border-radius:999px; background:var(--bg-surface-alt); color:var(--text-secondary); font-size:.73rem; font-weight:700; }
+  .profile-badge.is-active { border-color:var(--success-border); background:var(--success-soft); color:var(--success); }
+  .profile-badge.is-active i { color:var(--success); }
+  .profile-badge.is-inactive i { color:var(--danger); }
+  .profile-section { transition:border-color .2s ease,box-shadow .2s ease; }
+  .profile-section:hover { border-color:var(--accent-border); box-shadow:var(--shadow-md); }
+  .profile-section + .profile-section { margin-top:18px; }
+  .profile-section-heading { display:flex; align-items:center; gap:11px; padding:17px 22px; border-bottom:1px solid var(--border); background:linear-gradient(90deg,var(--bg-surface-alt),var(--bg-surface)); color:var(--text); font-size:1.04rem; font-weight:750; }
+  .profile-section-heading i { display:grid; place-items:center; width:34px; height:34px; border-radius:10px; background:var(--accent-soft); color:var(--accent); }
+  .profile-section-body { padding:22px; }
+  .profile-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+  .profile-detail { min-width:0; padding:14px 15px; border:1px solid var(--border); border-radius:11px; background:var(--bg-surface-alt); transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease; }
+  .profile-detail:hover { transform:translateY(-2px); border-color:var(--accent-border); box-shadow:var(--shadow-sm); }
+  .profile-detail-label { display:block; margin-bottom:5px; color:var(--text-muted); font-size:.73rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+  .profile-detail-value { overflow-wrap:anywhere; color:var(--text); font-size:.94rem; font-weight:600; }
+  .profile-photo-current { display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+  .profile-photo-current > div:last-child { min-width:0; flex:1; }
+  .profile-photo-current input[type="file"] { width:100%; max-width:100%; }
+  .profile-photo-current .profile-photo { width:56px; height:56px; flex:0 0 auto; margin:0; border-width:2px; font-size:1rem; }
+  .profile-document { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:15px; border:1px solid var(--border); border-radius:12px; background:var(--bg-surface-alt); }
+  .profile-document-info { display:flex; align-items:center; gap:12px; min-width:0; color:var(--text); }
+  .profile-document-info i { color:var(--accent); font-size:1.45rem; }
+  .profile-document-info span { overflow-wrap:anywhere; }
+  @media(max-width:1100px) { .profile-layout { grid-template-columns:minmax(230px,270px) minmax(0,1fr); gap:16px; } .profile-card { padding:22px 18px; } .profile-section-body { padding:18px; } .profile-detail-grid { gap:12px; } }
+  @media(max-width:850px) { .profile-layout { grid-template-columns:minmax(0,1fr); gap:16px; } .profile-card { display:flex; align-items:center; gap:18px; padding:20px; text-align:left; } .profile-card::before { height:100%; opacity:.08; } .profile-card .profile-photo { width:92px; height:92px; flex:0 0 92px; margin:0; font-size:1.7rem; } .profile-card .profile-badges { justify-content:flex-start; margin-top:10px; } }
+  @media(max-width:560px) { .profile-layout { gap:14px; } .profile-card { align-items:flex-start; gap:14px; padding:16px; } .profile-card .profile-photo { width:72px; height:72px; flex-basis:72px; border-width:3px; font-size:1.35rem; } .profile-card h3 { font-size:1.05rem; overflow-wrap:anywhere; } .profile-card .profile-designation { font-size:.82rem; } .profile-card .profile-badges { gap:5px; } .profile-badge { padding:5px 8px; } .profile-section-heading { padding:14px 16px; } .profile-section-body { padding:15px; } .profile-detail-grid { grid-template-columns:minmax(0,1fr); gap:10px; } .profile-detail { padding:11px 12px; } .profile-photo-current { align-items:flex-start; gap:10px; } .profile-photo-current .profile-photo { width:48px; height:48px; flex-basis:48px; } .profile-document { align-items:flex-start; flex-direction:column; } }
+  @media(prefers-reduced-motion:reduce) { .profile-card,.profile-section,.profile-detail { transition:none; } .profile-detail:hover { transform:none; } }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
-    <div>
-        <h2>My Profile</h2>
-        <p class="text-muted mb-0">View and update your personal information.</p>
-    </div>
+  <div>
+    <h2>My Profile</h2>
+    <p class="text-muted mb-0">Personal, employment, and document details.</p>
+  </div>
 </div>
 
-<div class="row justify-content-center">
-    <div class="col-lg-9">
-        <div class="card">
-            <div class="card-header">
-                <h5><i class="bi bi-person-circle"></i> Personal Information</h5>
-            </div>
-            <div class="card-body">
-
-                <div class="profile-avatar-wrap">
-                    <span class="user-avatar">{{ employee.first_name|first|upper }}{{ employee.last_name|first|upper }}</span>
-                    <span class="profile-name">{{ employee.first_name }} {{ employee.last_name }}</span>
-                    <span class="profile-role">{{ employee.designation|default:"Employee" }}</span>
-                </div>
-
-                <form method="post">
-                    {% csrf_token %}
-
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label">First Name</label>
-                            <input type="text" name="first_name"
-                                   value="{{ employee.first_name }}" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Last Name</label>
-                            <input type="text" name="last_name"
-                                   value="{{ employee.last_name }}" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Email</label>
-                            <input type="email" value="{{ employee.email }}"
-                                   class="form-control" disabled>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Phone</label>
-                            <input type="text" name="phone"
-                                   value="{{ employee.phone|default:'' }}" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Department</label>
-                            <input type="text"
-                                   value="{{ employee.department.dept_name|default:'No Department' }}"
-                                   class="form-control" disabled>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Designation</label>
-                            <input type="text" name="designation"
-                                   value="{{ employee.designation|default:'' }}" class="form-control">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Joining Date</label>
-                            <input type="text" value="{{ employee.joining_date|date:'M d, Y' }}"
-                                   class="form-control" disabled>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Experience</label>
-                            <input type="text" value="{{ employee.experience|default:'—' }}"
-                                   class="form-control" disabled>
-                        </div>
-                    </div>
-
-                    <div class="d-flex gap-2 mt-4 pt-3 border-top">
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-check2-circle"></i> Update Profile
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
+<div class="profile-layout">
+  <aside class="profile-card">
+    <div class="profile-photo">
+      {% if user_profile.profile_pic %}<img src="{{ user_profile.profile_pic.url }}" alt="Profile photo">
+      {% else %}{{ employee.first_name|first|upper }}{{ employee.last_name|first|upper }}{% endif %}
     </div>
+    <div>
+      <h3>{{ employee.emp_name|default:employee.email }}</h3>
+      <div class="profile-designation">{{ employee.designation|default:"Employee" }}</div>
+      <div class="profile-badges">
+        <span class="profile-badge"><i class="bi bi-person-badge"></i>{{ user_profile.get_role_display }}</span>
+        <span class="profile-badge {% if employee.status == 'active' %}is-active{% else %}is-inactive{% endif %}"><i class="bi bi-circle-fill"></i>{{ employee.get_status_display }}</span>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <section class="profile-section">
+      <div class="profile-section-heading"><i class="bi bi-person-vcard"></i> Employee details</div>
+      <div class="profile-section-body">
+        <div class="profile-detail-grid">
+          <div class="profile-detail"><span class="profile-detail-label">Employee ID</span><span class="profile-detail-value">{{ employee.employee_code|default:"Not assigned" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Email</span><span class="profile-detail-value">{{ employee.email }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Phone</span><span class="profile-detail-value">{{ employee.phone|default:"Not provided" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Date of birth</span><span class="profile-detail-value">{% if employee.date_of_birth %}{{ employee.date_of_birth|date:"M d, Y" }}{% else %}Not provided{% endif %}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Gender</span><span class="profile-detail-value">{{ employee.get_gender_display|default:"Not provided" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Department</span><span class="profile-detail-value">{{ employee.department.dept_name|default:"Not assigned" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Designation</span><span class="profile-detail-value">{{ employee.designation|default:"Not provided" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Joining date</span><span class="profile-detail-value">{{ employee.joining_date|date:"M d, Y" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Work location</span><span class="profile-detail-value">{{ employee.location|default:"Operational Office" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Experience</span><span class="profile-detail-value">{{ employee.experience|default:"Not provided" }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Current salary</span><span class="profile-detail-value">&#8377; {{ employee.current_salary|floatformat:2 }}</span></div>
+          <div class="profile-detail"><span class="profile-detail-label">Account type</span><span class="profile-detail-value">{{ user_profile.get_role_display }}</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="profile-section">
+      <div class="profile-section-heading"><i class="bi bi-pencil-square"></i> Update profile</div>
+      <div class="profile-section-body">
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}
+          <div class="profile-photo-current">
+            <div class="profile-photo">
+              {% if user_profile.profile_pic %}<img src="{{ user_profile.profile_pic.url }}" alt="Current profile photo">
+              {% else %}{{ employee.first_name|first|upper }}{{ employee.last_name|first|upper }}{% endif %}
+            </div>
+            <div><label for="id_profile_pic" class="form-label">Profile photo</label>{{ photo_form.profile_pic }}
+              {% for error in photo_form.profile_pic.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+              <small class="text-muted">Choose a JPG, PNG, or WebP image.</small>
+            </div>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label" for="profile-first-name">First name</label><input id="profile-first-name" type="text" name="first_name" value="{{ employee.first_name }}" class="form-control"></div>
+            <div class="col-md-6"><label class="form-label" for="profile-last-name">Last name</label><input id="profile-last-name" type="text" name="last_name" value="{{ employee.last_name }}" class="form-control"></div>
+            <div class="col-md-6"><label class="form-label" for="profile-phone">Phone</label><input id="profile-phone" type="text" name="phone" value="{{ employee.phone|default:'' }}" class="form-control"></div>
+            <div class="col-md-6"><label class="form-label" for="profile-designation">Designation</label><input id="profile-designation" type="text" name="designation" value="{{ employee.designation|default:'' }}" class="form-control"></div>
+          </div>
+          <div class="d-flex justify-content-end mt-4"><button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Save profile</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="profile-section">
+      <div class="profile-section-heading"><i class="bi bi-file-earmark-person"></i> CV / Resume</div>
+      <div class="profile-section-body">
+        {% if employee.cv %}
+          <div class="profile-document">
+            <div class="profile-document-info"><i class="bi bi-file-earmark-text"></i><span>{{ employee.cv.name|cut:"cvs/" }}</span></div>
+            <a class="btn btn-outline-primary" href="{{ employee.cv.url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>View CV</a>
+          </div>
+        {% else %}<p class="text-muted mb-0">No CV or resume has been uploaded.</p>{% endif %}
+      </div>
+    </section>
+  </main>
 </div>
 {% endblock %}

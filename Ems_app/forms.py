@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.core.validators import MinLengthValidator
 from datetime import datetime, date
 
+from Accounts.models import UserProfile
 from .models import Department, Employee, Attendance, Leave, Salary
 
 
@@ -13,6 +14,18 @@ def password_validators():
     return [
         MinLengthValidator(8, message='Password must be at least 8 characters long.'),
     ]
+
+
+class ProfilePictureForm(forms.ModelForm):
+    class Meta:
+        model = UserProfile
+        fields = ['profile_pic']
+        widgets = {
+            'profile_pic': forms.FileInput(attrs={
+                'class': 'form-control',
+                'accept': 'image/*',
+            }),
+        }
 
 
 # ============================================================
@@ -121,6 +134,8 @@ class EmployeeForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['department'].required = True
+        self.fields['designation'].required = True
         if self.instance and self.instance.pk:
             # Editing — password optional
             self.fields['password'].required = False
@@ -161,9 +176,6 @@ class EmployeeForm(forms.ModelForm):
             if password and len(password) < 8:
                 raise forms.ValidationError("Password must be at least 8 characters long.")
 
-        # Department required
-        if not cleaned_data.get('department'):
-            raise forms.ValidationError('Department is required.')
         return cleaned_data
 
     def clean_email(self):

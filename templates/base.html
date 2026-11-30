@@ -29,9 +29,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     {% load static %}
+    <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
-    <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=20261117-10">
+    <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=20261126-8">
     {% block extra_css %}{% endblock %}
 </head>
 <body class="role-{% if user.is_authenticated %}{{ user.profile.role }}{% else %}guest{% endif %}">
@@ -101,6 +102,9 @@
                         </section>
                     {% endif %}
                 </nav>
+                <a class="sidebar-link sidebar-logout" href="{% url 'Accounts:logout' %}" title="Logout" aria-label="Logout">
+                    <i class="bi bi-box-arrow-right"></i><span>Logout</span>
+                </a>
             </aside>
             <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
             <div class="app-workspace">
@@ -109,16 +113,9 @@
                     <div class="topbar-company">Knovista Technologies Private Limited</div>
                     <div class="topbar-actions">
                         <button type="button" class="topbar-theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme" title="Toggle theme"><i class="bi bi-sun-fill" id="themeIcon"></i></button>
-                        <div class="dropdown">
-                            <button class="topbar-user dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                <span class="topbar-avatar">{{ user.username|first|upper }}</span>
-                                <span class="topbar-user-name">{{ user.username }}</span>
-                            </button>
-                            <ul class="dropdown-menu dropdown-menu-end shadow border-0">
-                                <li><a class="dropdown-item" href="{% url 'Ems_app:profile' %}"><i class="bi bi-person-circle me-2"></i>Profile</a></li>
-                                <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item text-danger" href="{% url 'Accounts:logout' %}"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
-                            </ul>
+                        <div class="topbar-user" aria-label="Signed in as {{ user.username }}">
+                            <span class="topbar-avatar">{% if user.profile.profile_pic %}<img src="{{ user.profile.profile_pic.url }}" alt="">{% else %}{{ user.username|first|upper }}{% endif %}</span>
+                            <span class="topbar-user-name">{{ user.username }}</span>
                         </div>
                     </div>
                 </header>

@@ -344,6 +344,9 @@ html, body {
     color: var(--text);
 }
 [data-theme="dark"] .table strong { color: var(--text); }
+[data-theme="dark"] .app-main .table strong.text-dark {
+    color: var(--text) !important;
+}
 
 /* ============================================================
    FORMS — dark overrides
@@ -368,6 +371,28 @@ html, body {
 [data-theme="dark"] .form-label { color: var(--text-secondary); }
 [data-theme="dark"] .form-select {
     background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%238a9ab4' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 14px;
+    padding-right: 38px;
+}
+[data-theme="dark"] .form-select option {
+    color: var(--text);
+    background: var(--bg-surface);
+}
+[data-theme="dark"] .app-main .filter-card .form-control,
+[data-theme="dark"] .app-main .filter-card .form-select {
+    color: var(--text) !important;
+    background-color: var(--bg-surface-alt) !important;
+    border-color: var(--border-strong);
+}
+[data-theme="dark"] .app-main .filter-card .form-control::placeholder {
+    color: var(--text-muted);
+}
+[data-theme="dark"] .app-main .attendance-advanced-panel {
+    color: var(--text);
+    background: var(--bg-surface-alt);
+    border-color: var(--border) !important;
 }
 [data-theme="dark"] .form-control[type="file"]::file-selector-button {
     color: var(--accent);
@@ -622,7 +647,143 @@ html, body {
 }
 
 /* Attendance work mode */
-.attendance-work-mode { min-width: 190px; }
+.attendance-work-mode {
+    width: 220px;
+    max-width: 100%;
+    min-width: 0;
+    flex: none;
+}
+
+.attendance-clock-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 390px);
+    align-items: center;
+    gap: 26px;
+    padding: 20px 22px;
+    border: 1px solid var(--accent-border);
+    border-radius: 16px;
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-sm);
+}
+.attendance-clock-date {
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: .78rem;
+    font-weight: 600;
+}
+.attendance-clock-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.attendance-clock-heading h5 {
+    margin: 0;
+    color: var(--text);
+    font-size: 1.06rem;
+    font-weight: 750;
+}
+.attendance-clock-state,
+.attendance-clock-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    background: var(--bg-surface-alt);
+    font-size: .74rem;
+    font-weight: 700;
+}
+.attendance-clock-state.is-active {
+    color: var(--success);
+    border-color: var(--success-border);
+    background: var(--success-soft);
+}
+.attendance-clock-state.is-complete {
+    color: var(--text-secondary);
+}
+.attendance-clock-state.is-leave {
+    color: var(--info);
+    border-color: var(--info-border);
+    background: var(--info-soft);
+}
+.attendance-clock-session {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+.attendance-clock-stat {
+    display: grid;
+    gap: 2px;
+    min-width: 96px;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-surface-alt);
+}
+.attendance-clock-stat span {
+    color: var(--text-muted);
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .035em;
+    text-transform: uppercase;
+}
+.attendance-clock-stat strong {
+    color: var(--text);
+    font-size: .92rem;
+    font-variant-numeric: tabular-nums;
+}
+.attendance-clock-stat.is-running strong { color: var(--success); }
+.attendance-clock-mode { margin-left: 2px; }
+.attendance-clock-message {
+    margin: 9px 0 0;
+    color: var(--text-muted);
+    font-size: .86rem;
+}
+.attendance-clock-actions {
+    padding: 14px 15px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--bg-surface-alt);
+}
+.attendance-clock-action-title {
+    margin-bottom: 9px;
+    color: var(--text-secondary);
+    font-size: .8rem;
+    font-weight: 700;
+}
+.attendance-clock-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 9px;
+}
+.attendance-clock-form .form-label {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: .76rem;
+}
+.attendance-clock-form .btn {
+    min-height: 42px;
+    white-space: nowrap;
+}
+.attendance-clock-form.is-checkout { display: block; }
+.attendance-clock-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin-top: 10px;
+    color: var(--text-muted);
+    font-size: .72rem;
+    line-height: 1.45;
+}
+.attendance-clock-note i { color: var(--accent); }
 
 /* Leave request surfaces */
 .leave-summary-grid {
@@ -765,7 +926,8 @@ html, body {
     .leave-request-card { padding: 16px; }
     .leave-request-details { grid-template-columns: 1fr 1fr; }
     .leave-request-details > div:last-child { grid-column: 1 / -1; }
-    .attendance-work-mode { min-width: 160px; }
+    .attendance-work-mode { width: 220px; }
+    .attendance-clock-card { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 18px; }
 }
 
 /* Keka-inspired application shell: fixed navy rail and purple top bar. */
@@ -775,6 +937,8 @@ html, body {
     inset: 0 auto 0 0;
     z-index: 1045;
     width: 116px;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     background: #0b1d2b;
     color: #d5e1eb;
@@ -794,7 +958,10 @@ html, body {
 }
 .sidebar-brand:hover { color: #fff; }
 .sidebar-brand-mark { color: #fff; font-size: 1.1rem; }
-.sidebar-nav { display: flex; flex-direction: column; padding: 8px 0 16px; }
+.sidebar-nav { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; padding: 8px 0 12px; }
+.sidebar-logout { flex: 0 0 auto; border-top: 1px solid rgba(255,255,255,.1); color: #ef9a9a !important; }
+.sidebar-logout:hover,
+.sidebar-logout:focus-visible { color: #fff !important; background: rgba(220,38,38,.18); }
 .sidebar-group { width: 100%; }
 .sidebar-link {
     min-height: 76px;
@@ -927,6 +1094,7 @@ html, body {
     background: #398fe0;
     font-weight: 700;
 }
+.topbar-avatar img { width:100%; height:100%; border-radius:50%; object-fit:cover; }
 .topbar-user-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-toggle { display: none; }
 .sidebar-backdrop { display: none; }
@@ -1021,6 +1189,24 @@ html, body {
 .app-main .card-header > * { min-width: 0; }
 .app-main .form-control,
 .app-main .form-select { min-height: 44px; border-radius: 9px; }
+
+/* Attendance calendar follows the active theme. */
+[data-theme="dark"] .calendar-heading,
+[data-theme="dark"] .calendar-day {
+    border-color: var(--border);
+}
+[data-theme="dark"] .calendar-heading {
+    color: var(--text-muted);
+    background: var(--bg-surface-alt);
+}
+[data-theme="dark"] .calendar-day {
+    color: var(--text);
+    background: var(--bg-surface);
+}
+[data-theme="dark"] .calendar-day.outside {
+    color: var(--text-faint);
+    background: var(--bg-surface-alt);
+}
 .app-main textarea.form-control { min-height: 110px; }
 .app-main .btn { border-radius: 9px; font-weight: 600; }
 .app-main .table { margin-bottom: 0; vertical-align: middle; }
@@ -1033,6 +1219,13 @@ html, body {
 [data-theme="dark"] .app-main .filter-card,
 [data-theme="dark"] .app-main .salary-card { box-shadow: var(--shadow-sm); }
 @media (max-width: 767.98px) {
+    .attendance-clock-card { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
+    .attendance-clock-actions { width: 100%; }
+    .attendance-clock-form { grid-template-columns: minmax(0, 1fr) auto; }
+    .attendance-clock-form .attendance-work-mode { width: 100%; }
+    .attendance-clock-session { gap: 8px; }
+    .attendance-clock-stat { min-width: 88px; }
+    .attendance-clock-mode { margin-left: 0; }
     .app-main > .container-fluid { padding-inline: 16px !important; }
     .app-main .table-responsive { overflow-x: auto !important; overscroll-behavior-x: contain; }
     .app-main .table { min-width: 640px; }

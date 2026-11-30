@@ -96,7 +96,6 @@
       <div class="row"><span>Per Day Rate</span><strong>&#8377; {{ per_day_rate|floatformat:2 }}</strong></div>
       <div class="row"><span>Total Working Hours</span><strong>{{ total_working_hours }}</strong></div>
       <div class="row"><span>Payment Date</span><strong>{{ salary.updated_at|date:"d-M-Y" }}</strong></div>
-      <div class="row"><span>Attendance review</span>{% if pending_verification_count %}<span class="badge bg-warning text-dark">{{ pending_verification_count }} day(s) pending</span>{% else %}<span class="badge-paid">Verified</span>{% endif %}</div>
     </div>
   </div>
 
@@ -136,7 +135,6 @@
       <div class="muted">Net Pay</div>
       <div class="amount">&#8377; {{ calculated_net_salary|floatformat:2 }}</div>
       <div class="muted">Net salary for {{ salary.salary_month|date:"F Y" }}</div>
-      {% if pending_verification_count %}<div class="text-warning small mt-1">Calculated from verified days only.</div>{% endif %}
     </div>
     <div style="text-align:right" class="muted">
       Attendance Salary&nbsp; &#8377; {{ attendance_salary|floatformat:2 }}<br>

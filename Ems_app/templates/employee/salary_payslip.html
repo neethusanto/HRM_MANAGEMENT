@@ -135,7 +135,6 @@
       <div class="muted">Net Pay</div>
       <div class="amount">&#8377; {{ calculated_net_salary|floatformat:2 }}</div>
       <div class="muted">Net salary for {{ salary.salary_month|date:"F Y" }}</div>
-      {% if pending_verification_count %}<div class="text-warning small mt-1">Calculated from verified days only; {{ pending_verification_count }} completed day(s) await HR review.</div>{% endif %}
     </div>
     <div style="text-align:right" class="muted">
       Attendance Salary &#8377; {{ attendance_salary|floatformat:2 }}<br>

@@ -6,6 +6,7 @@ app_name = 'Ems_app'
 urlpatterns = [
     # Dashboards
     path('admin/', views.admin_dashboard, name='admin_dashboard'),
+    path('admin/holiday-calendar/upload/', views.holiday_calendar_upload, name='holiday_calendar_upload'),
     path('hr-dashboard/', views.hr_dashboard, name='hr_dashboard'),
     path('employee/', views.employee_dashboard, name='employee_dashboard'),
 
@@ -38,7 +39,6 @@ urlpatterns = [
     path('my-attendance/', views.employee_attendance, name='employee_attendance'),
     path('my-attendance/calendar/', views.employee_attendance_calendar, name='employee_attendance_calendar'),
     path('attendance/edit/<int:pk>/', views.attendance_edit, name='attendance_edit'),
-    path('attendance/<int:pk>/verify/', views.attendance_verify, name='attendance_verify'),
     path('attendance/delete/<int:pk>/', views.attendance_delete, name='attendance_delete'),
     path('attendance/employee/<int:pk>/', views.employee_monthly_attendance, name='employee_monthly_attendance'),
     path('attendance/employee/<int:pk>/calendar/', views.employee_attendance_calendar, name='employee_attendance_employee_calendar'),
@@ -51,6 +51,8 @@ urlpatterns = [
 
     # Punch-machine API
     path('api/device/punch/', views.device_punch, name='device_punch'),
+    # n8n birthday email automation
+    path('api/n8n/birthdays/today/', views.n8n_todays_birthdays, name='n8n_todays_birthdays'),
 
     # Leave
     path('leaves/', views.leave_list, name='leave_list'),

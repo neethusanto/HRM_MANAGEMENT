@@ -18,15 +18,19 @@
 <div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-2">
   <div>
     <h2>Attendance Calendar</h2>
-    <p class="text-muted mb-0">{{ employee.emp_name }} · {{ month_label }}</p>
+    <p class="text-muted mb-0">{{ employee.emp_name }} | {{ month_label }}</p>
   </div>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2 justify-content-end">
     <a class="btn btn-outline-secondary" href="?month={{ previous_month.month }}&year={{ previous_month.year }}" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a>
     <span class="btn btn-light border">{{ month_label }}</span>
     <a class="btn btn-outline-secondary" href="?month={{ next_month.month }}&year={{ next_month.year }}" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
     {% if calendar_for_other %}
       <a class="btn btn-primary" href="{% url 'Ems_app:employee_monthly_attendance' employee.pk %}?month={{ selected_month }}&year={{ selected_year }}">Attendance Log</a>
     {% else %}<a class="btn btn-primary" href="{% url 'Ems_app:employee_attendance' %}">Attendance Log</a>{% endif %}
+    {% if can_manage_calendar %}
+      <a class="btn btn-outline-primary" href="{% url 'Ems_app:attendance_bulk_upload' %}"><i class="bi bi-upload me-1"></i>Upload Attendance</a>
+      <a class="btn btn-outline-success" href="{% url 'Ems_app:holiday_calendar_upload' %}"><i class="bi bi-calendar2-plus me-1"></i>Upload Leave Calendar</a>
+    {% endif %}
   </div>
 </div>
 
@@ -38,16 +42,16 @@
       <div class="calendar-day {% if not cell.in_month %}outside{% endif %} {% if cell.date == today %}today{% endif %}">
         <div class="d-flex justify-content-between align-items-center">
           <strong>{{ cell.date|date:"j" }}</strong>
-          {% if cell.attendance %}<span class="status-chip {% if cell.attendance.is_verified %}status-approved{% else %}status-pending{% endif %}" title="{% if cell.attendance.is_verified %}Verified{% else %}Awaiting HR verification{% endif %}">{% if cell.attendance.is_verified %}Verified{% else %}Pending{% endif %}</span>{% endif %}
         </div>
-        {% if cell.attendance %}
+        {% for attendance in cell.attendances %}
           <div class="calendar-detail small mt-2">
-            <span class="badge {% if cell.attendance.status == 'present' %}bg-success{% elif cell.attendance.status == 'late' %}bg-warning text-dark{% elif cell.attendance.status == 'half_day' %}bg-info text-dark{% elif cell.attendance.status == 'leave' %}bg-secondary{% else %}bg-danger{% endif %}">{{ cell.attendance.get_status_display }}</span>
-            <div class="mt-1">{{ cell.attendance.check_in|date:"H:i"|default:"—" }}–{{ cell.attendance.check_out|date:"H:i"|default:"—" }}</div>
-            <div>{{ cell.attendance.get_work_mode_display }}</div>
-            {% if cell.attendance.check_out %}<div class="text-muted">{{ cell.attendance.working_hours }}</div>{% endif %}
+            <span class="badge {% if attendance.status == 'present' %}bg-success{% elif attendance.status == 'late' %}bg-warning text-dark{% elif attendance.status == 'half_day' %}bg-info text-dark{% elif attendance.status == 'leave' %}bg-secondary{% else %}bg-danger{% endif %}">{{ attendance.get_status_display }}</span>
+            <div class="mt-1">{{ attendance.check_in|date:"H:i"|default:"--" }} - {{ attendance.check_out|date:"H:i"|default:"--" }}</div>
+            <div>{{ attendance.get_work_mode_display }}</div>
+            {% if attendance.check_out %}<div class="text-muted">{{ attendance.working_hours }}</div>{% endif %}
           </div>
-        {% elif cell.in_month and cell.holiday_name %}
+        {% endfor %}
+        {% if cell.in_month and cell.holiday_name %}
           <div class="small mt-2"><span class="badge bg-secondary">Holiday</span><div class="calendar-detail text-muted mt-1">{{ cell.holiday_name }}</div></div>
         {% endif %}
       </div>

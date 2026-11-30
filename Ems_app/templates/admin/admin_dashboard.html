@@ -4,14 +4,26 @@
 {% block title %}Admin Dashboard{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-3">
     <div>
         <h2>Admin Dashboard</h2>
         <p class="text-muted mb-0">Welcome back, {{ user.get_full_name|default:user.username }}</p>
     </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'Ems_app:hr_list' %}" class="btn btn-outline-primary">
+            <i class="bi bi-person-badge me-1"></i> Manage HR
+        </a>
+        <a href="{% url 'Ems_app:hr_create' %}" class="btn btn-primary">
+            <i class="bi bi-person-plus me-1"></i> Add HR User
+        </a>
+        <a href="{% url 'Ems_app:attendance_list' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-clock-history me-1"></i> Attendance Log
+        </a>
+    </div>
 </div>
 
 {% include 'employee/_attendance_clock.html' with clock_attendance=clock_attendance on_leave=on_leave %}
+{% include 'employee/_birthday_wishes.html' %}
 
 <div class="row g-3 mb-4">
     <div class="col-12 col-sm-6 col-xl-3">

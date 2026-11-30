@@ -142,7 +142,19 @@ class Attendance(models.Model):
 
     class Meta:
         db_table = 'attendance'
-        unique_together = ['employee', 'date']
+
+
+class CompanyHoliday(models.Model):
+    date = models.DateField(unique=True)
+    name = models.CharField(max_length=120)
+    year = models.PositiveSmallIntegerField(db_index=True)
+
+    def __str__(self):
+        return f'{self.date}: {self.name}'
+
+    class Meta:
+        db_table = 'company_holiday'
+        ordering = ['date']
 
 
 class Leave(models.Model):

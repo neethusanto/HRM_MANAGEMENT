@@ -13,20 +13,6 @@
         <div class="card">
             <div class="card-body">
 
-                <!-- Password requirements banner -->
-                <div class="alert alert-info small d-flex align-items-start gap-2 mb-4">
-                    <i class="bi bi-shield-lock-fill fs-5"></i>
-                    <div>
-                        <strong>Password:</strong> minimum 8 characters.
-                        Password and Confirm Password must match.
-                        <br>
-                        <strong>CV:</strong> PDF or Word file (optional).
-                        <br>
-                        <strong>Validation:</strong> Email must be unique. Joining date cannot be a future date.
-                        Salary cannot be negative.
-                    </div>
-                </div>
-
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
 
@@ -115,8 +101,13 @@
 
                         <!-- Designation -->
                         <div class="col-md-6">
-                            <label for="{{ form.designation.id_for_label }}" class="form-label">Designation</label>
+                            <label for="{{ form.designation.id_for_label }}" class="form-label">
+                                Designation <span class="text-danger">*</span>
+                            </label>
                             {{ form.designation }}
+                            {% if form.designation.errors %}
+                                <div class="text-danger small mt-1">{{ form.designation.errors|join:", " }}</div>
+                            {% endif %}
                         </div>
 
                         <div class="col-md-6">

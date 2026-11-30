@@ -113,7 +113,7 @@
                     <label class="form-label text-muted small fw-bold mb-1">
                         <i class="bi bi-person-fill text-primary me-1"></i> Employee Name / Email
                     </label>
-                    <input type="text" name="name" value="{{ name_q }}" placeholder="Search by name or email..." class="form-control bg-light">
+                    <input type="text" name="name" value="{{ name_q }}" placeholder="Search by name or email..." class="form-control">
                 </div>
 
                 <!-- Department -->
@@ -121,7 +121,7 @@
                     <label class="form-label text-muted small fw-bold mb-1">
                         <i class="bi bi-diagram-3-fill text-primary me-1"></i> Department
                     </label>
-                    <select name="department" class="form-select bg-light">
+                    <select name="department" class="form-select">
                         <option value="">All Departments</option>
                         {% for d in departments %}
                             <option value="{{ d.pk }}" {% if selected_dept == d.pk|stringformat:"s" %}selected{% endif %}>
@@ -136,7 +136,7 @@
                     <label class="form-label text-muted small fw-bold mb-1">
                         <i class="bi bi-calendar3 text-primary me-1"></i> Month
                     </label>
-                    <select name="month" class="form-select bg-light">
+                    <select name="month" class="form-select">
                         <option value="">Any</option>
                         {% for num, name in months %}
                             <option value="{{ num }}" {% if selected_month == num|stringformat:"s" %}selected{% endif %}>
@@ -167,7 +167,7 @@
 
             <!-- Advanced Panel -->
             <div class="collapse {% if from_date or to_date or selected_year %}show{% endif %}" id="advancedFilters">
-                <div class="row g-3 mt-2 p-3 bg-light rounded-3 border">
+                <div class="row g-3 mt-2 p-3 attendance-advanced-panel rounded-3 border">
                     
                     <!-- Specific Date -->
                     <div class="col-md-3">
@@ -256,7 +256,7 @@
                     <th>Check-Out</th>
                     <th>Working Hours</th>
                     <th>Status</th>
-                    <th>Work Mode / HR Review</th>
+                    <th>Work Mode</th>
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -313,18 +313,8 @@
                         </td>
                         <td>
                             <div>{{ att.get_work_mode_display }}</div>
-                            {% if att.is_verified %}
-                                <small class="text-success">Verified{% if att.verified_by %} by {{ att.verified_by.get_full_name|default:att.verified_by.username }}{% endif %}</small>
-                            {% else %}
-                                <span class="status-chip status-pending">Pending verification</span>
-                            {% endif %}
                         </td>
                         <td class="text-end action-buttons">
-                            {% if not att.is_verified and att.check_in and att.check_out %}
-                                <form method="post" action="{% url 'Ems_app:attendance_verify' att.pk %}" class="d-inline">
-                                    {% csrf_token %}<button type="submit" class="btn btn-sm btn-success" title="Verify attendance">Verify</button>
-                                </form>
-                            {% endif %}
                             <a href="{% url 'Ems_app:employee_monthly_attendance' att.employee.pk %}?month={{ att.date.month }}&year={{ att.date.year }}"
                                class="btn btn-sm btn-light border" title="View full month">
                                 <i class="bi bi-eye text-info"></i>

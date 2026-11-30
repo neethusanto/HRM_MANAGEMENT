@@ -10,7 +10,7 @@
   .team-person-chip { display:flex; align-items:center; gap:8px; min-width:0; padding:6px 10px 6px 6px; border-radius:999px; background:var(--bg-surface-alt); color:var(--text-secondary); font-size:.8rem; }
   .team-person-chip span:last-child { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .team-avatar { width:36px; height:36px; display:grid; place-items:center; flex:0 0 auto; border-radius:50%; color:#fff; background:linear-gradient(145deg,#8072db,#5142ae); font-size:.78rem; font-weight:700; }
-  .team-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin-bottom:22px; }
+  .team-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-bottom:22px; }
   .team-metric { position:relative; min-width:0; padding:16px 18px; background:var(--bg-surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-xs); }
   .team-metric::before { content:""; position:absolute; inset:13px auto 13px 0; width:3px; border-radius:0 3px 3px 0; background:var(--metric-color,#6b5bc5); }
   .team-metric span { display:block; color:var(--text-muted); font-size:.78rem; line-height:1.35; }
@@ -51,7 +51,6 @@
   .team-day-cell.kind-no-attendance .team-day-mark { color:#7b8292; background:#f0f2f6; }
   .team-day-cell.kind-not-employed .team-day-mark { color:transparent; background:transparent; }
   .team-day-cell.today { background:rgba(103,88,199,.06); }
-  .team-day-cell.pending-review::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:#edaa30; }
   .team-calendar-legend { display:flex; flex-wrap:wrap; gap:9px 16px; padding:14px 18px; border-top:1px solid var(--border); color:var(--text-muted); font-size:.72rem; }
   .team-legend-item { display:inline-flex; align-items:center; gap:6px; }
   .team-legend-dot { width:9px; height:9px; border-radius:50%; background:var(--legend-color); }
@@ -131,7 +130,6 @@
   <div class="team-metric" style="--metric-color:#48b9a8"><span>Present on time today</span><strong>{{ on_time_count }}</strong></div>
   <div class="team-metric" style="--metric-color:#e3a234"><span>Late arrivals today</span><strong>{{ late_count }}</strong></div>
   <div class="team-metric" style="--metric-color:#7c6bd2"><span>Working from home today</span><strong>{{ home_count }}</strong></div>
-  <div class="team-metric" style="--metric-color:#dd7b83"><span>Completed days awaiting HR review</span><strong>{{ pending_count }}</strong></div>
 </div>
 
 <section class="team-calendar-card" aria-label="Monthly team calendar">
@@ -159,7 +157,7 @@
             {% if user_role != 'employee' %}</a>{% else %}</span>{% endif %}
           </th>
           {% for cell in employee.calendar_days %}
-          <td class="team-day-cell kind-{{ cell.kind }} {% if cell.is_today %}today{% endif %} {% if cell.pending_review %}pending-review{% endif %}" title="{{ cell.date|date:'d M Y' }}{% if cell.label %} · {{ cell.label }}{% endif %}{% if cell.pending_review %} · Awaiting HR verification{% endif %}">
+          <td class="team-day-cell kind-{{ cell.kind }} {% if cell.is_today %}today{% endif %}" title="{{ cell.date|date:'d M Y' }}{% if cell.label %} · {{ cell.label }}{% endif %}">
             {% if cell.short_label %}<span class="team-day-mark">{{ cell.short_label }}</span>{% endif %}
           </td>
           {% endfor %}
@@ -178,7 +176,6 @@
     <span class="team-legend-item"><i class="team-legend-dot" style="--legend-color:#79a84c"></i>Holiday</span>
     <span class="team-legend-item"><i class="team-legend-dot" style="--legend-color:#d65e64"></i>Absent</span>
     <span class="team-legend-item"><i class="team-legend-dot" style="--legend-color:#9aa1af"></i>No attendance</span>
-    <span class="team-legend-item"><i class="team-legend-dot" style="--legend-color:#edaa30"></i>Dot = awaiting HR review</span>
   </div>
 </section>
 
@@ -202,7 +199,7 @@
         {% else %}<span class="status-chip status-pending">Not in yet</span>{% endif %}
       </div>
       <div class="team-directory-meta">
-        <span><i class="bi bi-geo-alt"></i>{{ employee.location|default:'Operational Office' }}</span>
+        <span><i class="bi bi-geo-alt"></i>{% if employee.today_attendance and employee.today_attendance.check_in %}{{ employee.today_attendance.get_work_mode_display }}{% else %}{{ employee.location|default:'Operational Office' }}{% endif %}</span>
         <span><i class="bi bi-diagram-3"></i>{{ employee.department.dept_name|default:'Unassigned' }}</span>
         <span><i class="bi bi-envelope"></i><a href="mailto:{{ employee.email }}">{{ employee.email }}</a></span>
       </div>

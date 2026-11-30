@@ -1,21 +1,22 @@
+import os
+from django.core.exceptions import ImproperlyConfigured
 
 from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, login, logout
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
-import os
 
 from .models import UserProfile
 from Ems_app.models import Employee
 
 
 # ============================================================
-# BOOTSTRAP ADMIN
+#ADMIN
 # ============================================================
-ADMIN_EMAIL = os.environ.get('EMS_BOOTSTRAP_ADMIN_EMAIL', 'admin@ems.com')
+ADMIN_EMAIL = 'admin@ems.com'
 ADMIN_PASSWORD = os.environ.get('EMS_BOOTSTRAP_ADMIN_PASSWORD')
 
 
@@ -179,7 +180,7 @@ def unified_login(request):
 
 def logout_view(request):
     logout(request)
-    messages.success(request, 'You have been logged out successfully.')
+    messages.success(request, 'You have been logged out. Your attendance records are saved and will be available after you log in again.')
     return redirect('Accounts:login_choice')
 
 
@@ -208,9 +209,7 @@ def create_default_admin():
     user = User.objects.filter(email__iexact=ADMIN_EMAIL).first()
     if not user:
         if not ADMIN_PASSWORD:
-            raise ImproperlyConfigured(
-                'Set EMS_BOOTSTRAP_ADMIN_PASSWORD before creating the bootstrap admin.'
-            )
+            raise ImproperlyConfigured('Set EMS_BOOTSTRAP_ADMIN_PASSWORD before creating the default admin.')
         user = User(
             username=ADMIN_EMAIL,
             email=ADMIN_EMAIL,
@@ -223,7 +222,6 @@ def create_default_admin():
         print("=" * 50)
         print("Default admin created successfully!")
         print(f"Email:    {ADMIN_EMAIL}")
-        print("Set a unique password in EMS_BOOTSTRAP_ADMIN_PASSWORD before deployment.")
         print("=" * 50)
     else:
         _ensure_admin_profile_and_employee(user)
