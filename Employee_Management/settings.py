@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -109,7 +110,27 @@ WSGI_APPLICATION = 'Employee_Management.wsgi.application'
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
 
-DATABASES = {
+DATABASE_URL = (os.getenv('DATABASE_URL') or os.getenv('POSTGRES_URL') or '').strip()
+if DATABASE_URL:
+    database_url = urlparse(DATABASE_URL)
+    if database_url.scheme not in ('postgres', 'postgresql', 'postgresql+psycopg') or not database_url.hostname:
+        raise ImproperlyConfigured('DATABASE_URL must be a PostgreSQL URL with a hostname.')
+    database_options = dict(parse_qsl(database_url.query, keep_blank_values=True))
+    database_options.setdefault('sslmode', 'require')
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': unquote(database_url.path.lstrip('/')),
+            'USER': unquote(database_url.username or ''),
+            'PASSWORD': unquote(database_url.password or ''),
+            'HOST': database_url.hostname,
+            'PORT': str(database_url.port or ''),
+            'DISABLE_SERVER_SIDE_CURSORS': True,
+            'OPTIONS': database_options,
+        }
+    }
+else:
+    DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
             'NAME': os.getenv('DB_NAME', 'Hrm_management'),
@@ -117,6 +138,7 @@ DATABASES = {
             'PASSWORD': os.getenv('DB_PASSWORD', ''),
             'HOST': os.getenv('DB_HOST', 'localhost'),
             'PORT': os.getenv('DB_PORT', '5432'),
+            'OPTIONS': {'sslmode': os.getenv('DB_SSLMODE', 'prefer')},
         }
     }
 
